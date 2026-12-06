@@ -277,6 +277,11 @@ const API_URL = config.API_URL;
         if (!formData.nombre_actividad) stepErrors.nombre_actividad = "Este campo es obligatorio";
         if (!tipoProgramaSeleccionado) stepErrors.tipo_programa = "Debe seleccionar una opción";
         if (!formData.nombre_solicitante) stepErrors.nombre_solicitante = "Este campo es obligatorio";
+        if (!formData.correo_solicitante) {
+          stepErrors.correo_solicitante = "Este campo es obligatorio";
+        } else if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(formData.correo_solicitante).trim())) {
+          stepErrors.correo_solicitante = "Correo electrónico inválido";
+        }
         if (!formData.dependencia_tipo) stepErrors.dependencia_tipo = "Debe seleccionar una dependencia";
         // Validaciones de Escuelas
         if (formData.dependencia_tipo === "Escuelas") {
@@ -545,6 +550,7 @@ const API_URL = config.API_URL;
                       tipo_programa: tipoProgramaSeleccionado || 'N/A',
                       fecha_solicitud: fecha.toISOString().split('T')[0],
                       nombre_solicitante: formData.nombre_solicitante || 'N/A',
+                      correo_solicitante: String(formData.correo_solicitante || '').trim(),
                       dependencia_tipo: formData.dependencia_tipo || 'N/A',
                       nombre_escuela: formData.nombre_escuela || 'N/A',
                       nombre_departamento: formData.nombre_departamento || 'N/A',

@@ -588,6 +588,8 @@ const normalizeRequest = (request) => {
       firmasCompletasRaw,
       firmaSolicitanteInfoRaw,
       firmaDirectorInfoRaw,
+      correoSolicitanteRaw,
+      correoCoordinadorRaw,
     ] = request;
 
     const estados = parseEstadoFormularios(estadoFormulariosRaw);
@@ -601,11 +603,16 @@ const normalizeRequest = (request) => {
       estados[String(etapaActual)] = estadoFormulario;
     }
 
-    const solSigFromEnd = request.length >= 20 ? request[request.length - 5] : undefined;
-    const dirSigFromEnd = request.length >= 20 ? request[request.length - 4] : undefined;
-    const allSigFromEnd = request.length >= 20 ? request[request.length - 3] : undefined;
-    const solInfoFromEnd = request.length >= 20 ? request[request.length - 2] : undefined;
-    const dirInfoFromEnd = request.length >= 20 ? request[request.length - 1] : undefined;
+    // En respuestas nuevas, los campos de correo se agregan después de los
+    // metadatos de firma. Para no confundir correo_solicitante con una firma,
+    // usamos los campos ya destructurados y dejamos el fallback solo para el
+    // formato antiguo que no traía columnas explícitas.
+    const hasExplicitSignatureFields = request.length >= 31;
+    const solSigFromEnd = hasExplicitSignatureFields ? firmaSolicitanteRaw : (request.length >= 20 ? request[request.length - 5] : undefined);
+    const dirSigFromEnd = hasExplicitSignatureFields ? firmaDirectorRaw : (request.length >= 20 ? request[request.length - 4] : undefined);
+    const allSigFromEnd = hasExplicitSignatureFields ? firmasCompletasRaw : (request.length >= 20 ? request[request.length - 3] : undefined);
+    const solInfoFromEnd = hasExplicitSignatureFields ? firmaSolicitanteInfoRaw : (request.length >= 20 ? request[request.length - 2] : undefined);
+    const dirInfoFromEnd = hasExplicitSignatureFields ? firmaDirectorInfoRaw : (request.length >= 20 ? request[request.length - 1] : undefined);
 
     const finalFirmaSolicitante =
       firmaSolicitanteRaw === true ||
@@ -670,6 +677,8 @@ const normalizeRequest = (request) => {
       firmas_completas: finalFirmasCompletas,
       firma_solicitante_info: finalFirmaSolInfo,
       firma_director_info: finalFirmaDirInfo,
+      correo_solicitante: correoSolicitanteRaw || "",
+      correo_coordinador: correoCoordinadorRaw || "",
     };
   }
 
@@ -690,6 +699,15 @@ const normalizeRequest = (request) => {
         Boolean(request.firma_director || request.firma_director_info)),
     firma_solicitante_info: request.firma_solicitante_info || null,
     firma_director_info: request.firma_director_info || null,
+    correo_solicitante:
+      request.correo_solicitante ||
+      request.email_solicitante ||
+      findNestedField(request.SOLICITUDES, ["correo_solicitante", "email_solicitante"]) ||
+      "",
+    correo_coordinador:
+      request.correo_coordinador ||
+      findNestedField(request.SOLICITUDES, ["correo_coordinador", "email_coordinador"]) ||
+      "",
     idSolicitud:
       request.idSolicitud ||
       request.id_solicitud ||
@@ -829,6 +847,17 @@ const isOwnRequest = (
   currentUserEmail,
 ) => {
   const ownerId = resolveRequestOwnerId(request);
+  const normalizedCurrentEmail = normalizeText(currentUserEmail);
+  const correoSolicitante = normalizeText(request.correo_solicitante || request.email_solicitante);
+  const correoCoordinador = normalizeText(request.correo_coordinador);
+
+  if (
+    normalizedCurrentEmail &&
+    ((correoSolicitante && normalizedCurrentEmail === correoSolicitante) ||
+      (correoCoordinador && normalizedCurrentEmail === correoCoordinador))
+  ) {
+    return true;
+  }
 
   if (ownerId) {
     return String(ownerId) === String(currentUserId);
@@ -857,6 +886,29 @@ const isOwnRequest = (
 
   // Si no hay metadatos del propietario, asumir propia para no romper el flujo existente.
   return true;
+};
+
+const isApplicantSigner = (
+  request,
+  currentUserId,
+  currentUserName,
+  currentUserEmail,
+) => {
+  const correoSolicitante = normalizeText(
+    request?.correo_solicitante || request?.email_solicitante,
+  );
+  if (correoSolicitante) {
+    const normalizedCurrentEmail = normalizeText(currentUserEmail);
+    return Boolean(normalizedCurrentEmail) && normalizedCurrentEmail === correoSolicitante;
+  }
+  return isOwnRequest(request, currentUserId, currentUserName, currentUserEmail);
+};
+
+const isDirectorOwnerRequest = (request, userData) => {
+  const role = normalizeText(userData?.role || userData?.rol);
+  const isDirector = role === "director" || role === "director_escuela" || role.includes("director");
+  const ownerId = resolveRequestOwnerId(request);
+  return isDirector && Boolean(ownerId) && String(ownerId) === String(userData?.id || userData?.id_usuario);
 };
 
 const mergeUniqueRequests = (requests = []) => {
@@ -1875,6 +1927,8 @@ function Dashboard({ userData }) {
         fecha_solicitud: new Date().toISOString().split("T")[0], // Fecha actual
         nombre_actividad: "",
         nombre_solicitante: userData.name, // Nombre del usuario autenticado
+        correo_solicitante: userData.email || "",
+        id_usuario: userData.id,
         dependencia_tipo: "",
         nombre_dependencia: "",
       });
@@ -3181,9 +3235,9 @@ function Dashboard({ userData }) {
     const isDirector = isDirectorRole || isSignerOfDirectorSignature;
 
     const isRequesterSigner =
-      !isDirector ||
-      role === "solicitante" ||
-      isOwnRequest(request, userData?.id, userData?.name, userData?.email);
+      !isDirector &&
+      isApplicantSigner(request, userData?.id, userData?.name, userData?.email);
+    const isDirectorOwner = isDirectorOwnerRequest(request, userData);
 
     const canDeleteDirector =
       hasDirectorSignature &&
@@ -3191,13 +3245,10 @@ function Dashboard({ userData }) {
 
     const canDeleteSolicitante =
       hasSolicitanteSignature &&
-      (!isDirector ||
-        isRequesterSigner ||
-        role === "solicitante" ||
-        role === "admin");
+      (isRequesterSigner || role === "admin");
 
-    // Si es director, el espacio del solicitante sale en gris clarito como bloqueado
-    const isSolicitanteCardBlocked = isDirector && !["admin"].includes(role);
+    // Si es director o coordinador (no es el solicitante), el espacio del solicitante sale bloqueado
+    const isSolicitanteCardBlocked = (isDirectorOwner || isDirector || !isRequesterSigner) && !["admin"].includes(role);
     // Si es solicitante, el espacio del director sale en gris clarito como bloqueado
     const isDirectorCardBlocked = !isDirector && !["admin"].includes(role);
 
@@ -3211,7 +3262,7 @@ function Dashboard({ userData }) {
     const canSignDirector =
       (isDirector || role === "admin") && !hasDirectorSignature && !isDirectorCardBlocked && stage === "firmas";
     const canSignSolicitante =
-      (isRequesterSigner || role === "solicitante" || role === "admin") &&
+      (isRequesterSigner || role === "admin") &&
       !hasSolicitanteSignature &&
       !isSolicitanteCardBlocked &&
       !isWaitingDirectorSignature &&
@@ -3401,8 +3452,9 @@ function Dashboard({ userData }) {
                 ? "workflow-signature-card--blocked"
                 : ""
             }`}
-            style={
-              isSolicitanteCardBlocked
+            style={{
+              display: isDirectorOwner ? "none" : undefined,
+              ...(isSolicitanteCardBlocked
                 ? {
                     backgroundColor: "#f4f6f8",
                     border: "1px solid #cfd8dc",
@@ -3413,8 +3465,8 @@ function Dashboard({ userData }) {
                     backgroundColor: "#fffdf7",
                     border: "1px dashed #ffe082",
                   }
-                : {}
-            }
+                : {}),
+            }}
           >
             <Box
               sx={{
@@ -3432,7 +3484,7 @@ function Dashboard({ userData }) {
                     : "text.primary"
                 }
               >
-                Firma del Solicitante
+                {isDirectorOwner ? "Firma del Solicitante (no requerida)" : "Firma del Solicitante"}
               </Typography>
               {isSolicitanteCardBlocked ? (
                 <Chip
@@ -3498,8 +3550,10 @@ function Dashboard({ userData }) {
               hasServerSignature={hasSolicitanteSignature}
               isBlocked={isSolicitanteCardBlocked || isWaitingDirectorSignature}
               blockedText={
-                isSolicitanteCardBlocked
-                  ? "A cargo del Solicitante (pendiente)"
+                   isDirectorOwner
+                   ? "No requerida: el propietario es Director y su firma de Director es suficiente."
+                   : isSolicitanteCardBlocked
+                     ? "A cargo del Solicitante (pendiente)"
                   : isWaitingDirectorSignature
                   ? "Pendiente de la firma del Director de Escuela. Primero debe firmar el Director de Escuela para habilitar la carga y registro de tu firma."
                   : "Pendiente de registrar tu firma como Solicitante"
@@ -4396,9 +4450,8 @@ function Dashboard({ userData }) {
       String(request.firma_solicitante) === "true" ||
       Boolean(request.firma_solicitante_info);
     const isRequesterSigner =
-      !isDirector ||
-      role === "solicitante" ||
-      isOwnRequest(request, userData?.id, userData?.name, userData?.email);
+      !isDirector &&
+      isApplicantSigner(request, userData?.id, userData?.name, userData?.email);
 
     return (
       <div className="workflow-panel">
