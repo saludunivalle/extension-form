@@ -58,8 +58,9 @@ function Step1({ formData, handleInputChange, setFormData, escuelas, departament
           label="Nombre de la Actividad"
           fullWidth
           name="nombre_actividad"
-          value={formData.nombre_actividad}
+          value={formData.nombre_actividad || ''}
           onChange={handleInputChange}
+          placeholder="Ingrese el nombre de la actividad"
           required
           error={!!errors?.nombre_actividad}
           helperText={errors?.nombre_actividad}
@@ -96,6 +97,26 @@ function Step1({ formData, handleInputChange, setFormData, escuelas, departament
           InputLabelProps={{ shrink: true }}
           error={!!errors?.nombre_solicitante}
           helperText={errors?.nombre_solicitante}
+        />
+      </Grid>
+      <Grid item xs={12}>
+        <TextField
+          label="Correo del Solicitante"
+          type="email"
+          fullWidth
+          name="correo_solicitante"
+          value={formData.correo_solicitante || ''}
+          onChange={handleInputChange}
+          margin="normal"
+          required
+          placeholder="usuario@correounivalle.edu.co"
+          autoComplete="new-password"
+          InputProps={{
+            autoComplete: 'new-password',
+          }}
+          InputLabelProps={{ shrink: true }}
+          error={!!errors?.correo_solicitante}
+          helperText={errors?.correo_solicitante || "Correo de quien debe firmar la solicitud como solicitante"}
         />
       </Grid>
       <Grid item xs={12}>

@@ -187,6 +187,12 @@ const normalizeSiNoLower = (value) => {
   return value;
 };
 
+const normalizeActivityName = (value) => (
+  typeof value === 'string' && value.trim().toLowerCase() === 'actividad sin nombre'
+    ? ''
+    : value || ''
+);
+
 const normalizeLoadedSolicitudData = (rawData) => {
   const data = { ...flattenSolicitudData(rawData) };
 
@@ -203,6 +209,7 @@ const normalizeLoadedSolicitudData = (rawData) => {
   if (nombreActividadPrincipal !== undefined && nombreActividadPrincipal !== null) {
     data.nombre_actividad = nombreActividadPrincipal;
   }
+  data.nombre_actividad = normalizeActivityName(data.nombre_actividad);
 
   const yesNoFields = [
     'personasInteresChecked',
@@ -608,10 +615,19 @@ useEffect(() => {
   // formData se inicializa con el id de solicitud obtenido de la URL
   const [formData, setFormData] = useState(() => {
     const savedFormData = localStorage.getItem('formData');
-    return savedFormData ? JSON.parse(savedFormData) : {
+    if (savedFormData) {
+      const parsedFormData = JSON.parse(savedFormData);
+      return {
+        ...parsedFormData,
+        nombre_actividad: normalizeActivityName(parsedFormData.nombre_actividad),
+      };
+    }
+
+    return {
     id_solicitud: solicitudId || '',
     // Resto de campos inicializados según las hojas de la solicitud
     fecha_solicitud: '', nombre_actividad: '', nombre_solicitante: userData?.name || '',
+    correo_solicitante: userData?.email || '',
     tipo_programa: '',
     dependencia_tipo: '', nombre_escuela: '', nombre_departamento: '',
     nombre_seccion: '', nombre_dependencia: '', entradas_diseño: '', introduccion: '',
